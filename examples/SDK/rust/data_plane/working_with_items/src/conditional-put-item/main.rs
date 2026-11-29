@@ -23,8 +23,15 @@ async fn main() -> Result<(), dynamodb::Error> {
         .item("Released", released)
         .condition_expression(String::from("attribute_not_exists(Artist)"));
 
-    let _resp = request.send().await?;
-
-    println!("Item is inserted");
+    match request.send().await {
+        Ok(_) => println!("Item is inserted"),
+        // the condition failed: the item already exists and nothing was written
+        Err(err) => match dynamodb::Error::from(err) {
+            dynamodb::Error::ConditionalCheckFailedError(_) => {
+                println!("Item already exists, nothing was inserted")
+            }
+            other => return Err(other),
+        },
+    }
     Ok(())
 }
