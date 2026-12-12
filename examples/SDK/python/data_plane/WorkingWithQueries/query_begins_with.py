@@ -11,8 +11,19 @@ table = dynamodb.Table('RetailDatabase')
 # We're using the Key object from the Boto3 library to specify that we want the attribute name ("pk")
 # to equal "helga.ramirez@somewhere.com" by using the ".eq()" method. Further we get all of those items that have a sort key using the
 # "begins_with()" method to look for "meta::".
-resp = table.query(KeyConditionExpression=Key('pk').eq('helga.ramirez@somewhere.com') & Key('sk').begins_with('meta::'))
+items = []
+kwargs = {
+    'KeyConditionExpression': Key('pk').eq('helga.ramirez@somewhere.com') & Key('sk').begins_with('meta::')
+}
+
+while True:
+    resp = table.query(**kwargs)
+    items.extend(resp['Items'])
+    if 'LastEvaluatedKey' in resp:
+        kwargs['ExclusiveStartKey'] = resp['LastEvaluatedKey']
+    else:
+        break
 
 print("The query returned the following items:")
-for item in resp['Items']:
+for item in items:
     print(json.dumps(item, indent=4, sort_keys=True))

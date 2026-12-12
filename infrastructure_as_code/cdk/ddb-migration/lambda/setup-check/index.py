@@ -4,9 +4,10 @@ import os
 import re
 from botocore.exceptions import ClientError
 
+dynamodb = boto3.client('dynamodb')
+lambda_client = boto3.client('lambda')
+
 def handler(event, context):
-    dynamodb = boto3.client('dynamodb')
-    lambda_client = boto3.client('lambda')
     table_arn = event['tableArn']
     table_name = table_arn.split('/')[1]
     processor_function_name = os.environ['STREAM_PROCESSOR_FUNCTION_NAME']

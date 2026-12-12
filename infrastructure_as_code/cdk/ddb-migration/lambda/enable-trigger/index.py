@@ -4,8 +4,9 @@ import json
 import re
 from botocore.exceptions import ClientError
 
+lambda_client = boto3.client('lambda')
+
 def handler(event, context):
-    lambda_client = boto3.client('lambda')
     
     fifo_queue_arn = os.environ['FIFO_QUEUE_ARN']
     write_cdc_function_name = os.environ['WRITE_CDC_FUNCTION_NAME']

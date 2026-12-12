@@ -58,19 +58,30 @@ def handler(event, context):
     # We'll not send right away since it's faster to send metrics in large batches
     metrics = []
     paginator = dynamodb.get_paginator('list_tables')    
+    table_names = []
     for response in paginator.paginate():
-        for table_name in response['TableNames']:
-            if is_describable(table_name):
-                try:
-                    response = dynamodb.describe_table(
-                        TableName=table_name
-                    )
-                    if response['Table']['TableStatus'] == 'ACTIVE': # Only add active tables to the list
-                        append_metrics(metrics, table_name, response)
-                except dynamodb.exceptions.ResourceNotFoundException:
-                    print("The table", table_name, "was not found.")
-            else:
-                print("Skipping table", table_name, "since wasn't covered in the includes")
+        table_names.extend(response['TableNames'])
+
+    import concurrent.futures
+
+    def describe_single_table(table_name):
+        if not is_describable(table_name):
+            print("Skipping table", table_name, "since wasn't covered in the includes")
+            return None
+        try:
+            resp = dynamodb.describe_table(TableName=table_name)
+            if resp['Table']['TableStatus'] == 'ACTIVE':
+                return (table_name, resp)
+        except dynamodb.exceptions.ResourceNotFoundException:
+            print("The table", table_name, "was not found.")
+        return None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
+        results = executor.map(describe_single_table, table_names)
+        for res in results:
+            if res:
+                t_name, resp = res
+                append_metrics(metrics, t_name, resp)
 
     # Debug
     print("Writing", len(metrics), "metrics records...")

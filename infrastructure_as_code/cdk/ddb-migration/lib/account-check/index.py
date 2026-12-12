@@ -3,6 +3,7 @@ import boto3
 import urllib3
 
 http = urllib3.PoolManager()
+sts_client = boto3.client("sts")
 
 def send_response(event, context, status, reason=None):
     response_body = {
@@ -30,7 +31,7 @@ def lambda_handler(event, context):
     try:
         if event["RequestType"] in ["Create", "Update"]:
             source_account_id = event["ResourceProperties"]["SourceAccountId"]
-            current_account_id = boto3.client("sts").get_caller_identity()["Account"]
+            current_account_id = sts_client.get_caller_identity()["Account"]
 
             if source_account_id != current_account_id:
                 raise ValueError(

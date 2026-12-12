@@ -80,11 +80,14 @@ finally:
             Prefix='export/'
         ):
             if 'Contents' in page:
-                for obj in page['Contents']:
-                    s3.delete_object(
-                        Bucket=args['migration_bucket'],
-                        Key=obj['Key']
-                    )
+                keys = [{'Key': obj['Key']} for obj in page['Contents']]
+                for i in range(0, len(keys), 1000):
+                    batch = keys[i:i + 1000]
+                    if batch:
+                        s3.delete_objects(
+                            Bucket=args['migration_bucket'],
+                            Delete={'Objects': batch}
+                        )
         print("Cleaned up S3 export files")
     except Exception as cleanup_error:
         print(f"Warning: Error during cleanup: {str(cleanup_error)}")

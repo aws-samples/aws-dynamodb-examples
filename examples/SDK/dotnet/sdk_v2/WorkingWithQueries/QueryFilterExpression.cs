@@ -26,7 +26,11 @@ namespace DotnetSamples.WorkingWithQueries
                     },
                 };
 
-                var response = await client.QueryAsync(request); 
+                var paginator = client.Paginators.Query(request);
+                await foreach (var response in paginator.Responses)
+                {
+                    // Process response if needed
+                }
 
                 Console.WriteLine("Success"); 
             }

@@ -102,31 +102,55 @@ def process_results(unprocessed_items, all_items, failed_messages):
 
 
 def send_to_dlq_with_retry(messages):
-    for message in messages:
+    entries_to_send = [
+        {
+            "Id": str(i),
+            "MessageBody": json.dumps(
+                {
+                    "original_message": message,
+                    "error": "Failed to write to DynamoDB",
+                }
+            ),
+        }
+        for i, message in enumerate(messages)
+    ]
+    
+    id_to_message = {str(i): message for i, message in enumerate(messages)}
+
+    for start in range(0, len(entries_to_send), 10):
+        batch = entries_to_send[start:start + 10]
         retry_count = 0
-        while retry_count < MAX_RETRIES:
+        current_batch = batch
+
+        while retry_count < MAX_RETRIES and current_batch:
             try:
-                sqs.send_message(
+                response = sqs.send_message_batch(
                     QueueUrl=DLQ_URL,
-                    MessageBody=json.dumps(
-                        {
-                            "original_message": message,
-                            "error": "Failed to write to DynamoDB",
-                        }
-                    ),
+                    Entries=current_batch
                 )
-                print(f"Message {message['Id']} sent to DLQ")
-                break
+                
+                failed = response.get("Failed", [])
+                failed_ids = {f["Id"] for f in failed}
+                
+                for success in response.get("Successful", []):
+                    msg_id = success["Id"]
+                    print(f"Message {id_to_message[msg_id]['Id']} sent to DLQ")
+
+                if failed:
+                    current_batch = [entry for entry in current_batch if entry["Id"] in failed_ids]
+                    retry_count += 1
+                else:
+                    current_batch = []
+                    break
             except Exception as e:
                 retry_count += 1
-                print(
-                    f"Attempt {retry_count} failed to send message {message['Id']} to DLQ: {str(e)}"
-                )
+                print(f"Attempt {retry_count} failed to send batch to DLQ: {str(e)}")
 
-        if retry_count == MAX_RETRIES:
-            print(
-                f"CRITICAL: Failed to send message {message['Id']} to DLQ after {MAX_RETRIES} attempts"
-            )
+        if retry_count == MAX_RETRIES and current_batch:
+            for entry in current_batch:
+                print(
+                    f"CRITICAL: Failed to send message {id_to_message[entry['Id']]['Id']} to DLQ after {MAX_RETRIES} attempts"
+                )
 
 
 def delete_processed_messages(all_messages, failed_messages):

@@ -25,9 +25,25 @@ namespace DotnetSamples.WorkingWithQueries
                     }
                 };
 
-                var response = await client.QueryAsync(request);
+                int totalScannedCount = 0;
+                int totalCount = 0;
+                Dictionary<string, AttributeValue> lastEvaluatedKey = null;
+
+                do
+                {
+                    if (lastEvaluatedKey != null)
+                    {
+                        request.ExclusiveStartKey = lastEvaluatedKey;
+                    }
+
+                    var response = await client.QueryAsync(request);
+                    totalScannedCount += response.ScannedCount;
+                    totalCount += response.Count;
+                    lastEvaluatedKey = response.LastEvaluatedKey;
+
+                } while (lastEvaluatedKey != null && lastEvaluatedKey.Count > 0);
                 
-                Console.WriteLine($"The query has scanned {response.ScannedCount} items and returned ${response.Count} items in total");
+                Console.WriteLine($"The query has scanned {totalScannedCount} items and returned ${totalCount} items in total");
             }
             catch(Exception ex)
             {

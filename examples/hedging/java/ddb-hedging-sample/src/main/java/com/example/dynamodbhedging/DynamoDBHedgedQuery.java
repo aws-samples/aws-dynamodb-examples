@@ -39,8 +39,21 @@ public class DynamoDBHedgedQuery {
         // Create the query request
         QueryRequest queryRequest = QueryRequest.builder().tableName(tableName).keyConditionExpression(partitionKeyName + " = :pkValue").expressionAttributeValues(expressionAttributeValues).build();
 
-        // Create the supplier that will execute the query
-        return hedgingHandler.hedgeRequests(() -> asyncClient.query(queryRequest), List.of(50) // Delays in milliseconds for hedge requests
+        // Create the supplier that will execute all pages via paginator and aggregate into a single QueryResponse
+        return hedgingHandler.hedgeRequests(() -> {
+            software.amazon.awssdk.services.dynamodb.paginators.QueryPublisher paginator = asyncClient.queryPaginator(queryRequest);
+            List<Map<String, AttributeValue>> allItems = new java.util.ArrayList<>();
+            CompletableFuture<Void> subscribeFuture = paginator.subscribe(page -> {
+                if (page.hasItems()) {
+                    allItems.addAll(page.items());
+                }
+            });
+            return subscribeFuture.thenApply(v -> QueryResponse.builder()
+                    .items(allItems)
+                    .count(allItems.size())
+                    .scannedCount(allItems.size())
+                    .build());
+        }, List.of(50) // Delays in milliseconds for hedge requests
         );
     }
 

@@ -16,10 +16,12 @@ REGION = os.environ.get("AWS_REGION", "us-east-1")
 STACK_NAME = os.environ.get("STACK_NAME", "DdbDuckdbAnalytics")
 
 cfn = boto3.client("cloudformation", region_name=REGION)
-outputs = {
-    o["OutputKey"]: o["OutputValue"]
-    for o in cfn.describe_stacks(StackName=STACK_NAME)["Stacks"][0]["Outputs"]
-}
+paginator = cfn.get_paginator("describe_stacks")
+outputs = {}
+for page in paginator.paginate(StackName=STACK_NAME):
+    for stack in page.get("Stacks", []):
+        for o in stack.get("Outputs", []):
+            outputs[o["OutputKey"]] = o["OutputValue"]
 bucket_arn = outputs["TableBucketArn"]
 bucket_name = bucket_arn.rsplit("/", 1)[-1]
 
@@ -40,7 +42,8 @@ if not namespaces:
     print("s3 tables: no namespaces yet (initial export takes 15-30 minutes)")
 for ns in namespaces:
     ns_name = ns["namespace"][0]
-    tables = s3t.list_tables(tableBucketARN=bucket_arn, namespace=ns_name).get(
-        "tables", []
-    )
+    tables = []
+    paginator = s3t.get_paginator("list_tables")
+    for page in paginator.paginate(tableBucketARN=bucket_arn, namespace=ns_name):
+        tables.extend(page.get("tables", []))
     print(f"namespace {ns_name}: tables {[t['name'] for t in tables]}")

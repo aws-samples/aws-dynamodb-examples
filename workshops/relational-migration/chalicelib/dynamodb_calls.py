@@ -29,22 +29,21 @@ def engine():
 
 
 def list_tables():
-    response = None
     table_names = []
     try:
-        response = ddb.list_tables()
-        # print('ddb list_tables response')
-        base_tables = response['TableNames']
-        for table in base_tables:
-            table_names.append(table)
+        kwargs = {}
+        while True:
+            response = ddb.list_tables(**kwargs)
+            base_tables = response.get('TableNames', [])
+            for table in base_tables:
+                table_names.append(table)
+            
+            exclusive_start_key = response.get('LastEvaluatedTableName')
+            if not exclusive_start_key:
+                break
+            kwargs['ExclusiveStartKey'] = exclusive_start_key
 
-            response_dt = ddb.describe_table(TableName=table)
-            table_metadata = json.loads(json.dumps(response_dt['Table'], default=serialize_datetime))
-
-#             if 'GlobalSecondaryIndexes' in table_metadata:
-#                 gsis = table_metadata['GlobalSecondaryIndexes']
-#                 for gsi in gsis:
-#                     table_names.append(table + '.' + gsi['IndexName'])
+        # Metadata will be lazy-loaded per table via get_keys to avoid N+1 calls on listing
 
     except Exception as err:
         return {'Error': str(err)}
@@ -66,21 +65,24 @@ def desc_table(table):
 
 
 def scan_table(table):
-    response = None
     key_list = get_keys(table)
-
-    try:
-        response = ddb.scan(TableName=table)
-    except Exception as err:
-        return {'Error': str(err)}
-
     items = []
 
-    ddb_items = response['Items']
-
-    for item in ddb_items:
-        new_item = deserialize_ddb(item) # convert DynamoDB JSON to plain JSON
-        items.append(new_item)
+    try:
+        kwargs = {'TableName': table}
+        while True:
+            response = ddb.scan(**kwargs)
+            ddb_items = response.get('Items', [])
+            for item in ddb_items:
+                new_item = deserialize_ddb(item) # convert DynamoDB JSON to plain JSON
+                items.append(new_item)
+            
+            exclusive_start_key = response.get('LastEvaluatedKey')
+            if not exclusive_start_key:
+                break
+            kwargs['ExclusiveStartKey'] = exclusive_start_key
+    except Exception as err:
+        return {'Error': str(err)}
 
     return items
 
@@ -122,21 +124,23 @@ def query(table, request):
 
     print(json.dumps(query_request, indent=2))
 
-    response = None
+    items = []
 
     try:
-#         table = ddb.Table(table)
-        response = ddb.query(**query_request)
+        while True:
+            response = ddb.query(**query_request)
+            ddb_items = response.get('Items', [])
+            for item in ddb_items:
+                new_item = deserialize_ddb(item) # convert DynamoDB JSON to plain JSON
+                items.append(new_item)
+
+            exclusive_start_key = response.get('LastEvaluatedKey')
+            if not exclusive_start_key:
+                break
+            query_request['ExclusiveStartKey'] = exclusive_start_key
 
     except Exception as err:
         return {'Error': json.dumps(err, indent=2)}
-
-    ddb_items = response['Items']
-    items = []
-
-    for item in ddb_items:
-        new_item = deserialize_ddb(item) # convert DynamoDB JSON to plain JSON
-        items.append(new_item)
 
     return items
     # return response['Items']

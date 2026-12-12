@@ -75,12 +75,18 @@ def main(dynamodb=None, mysql_conn=None):
     writes = 0
     errors = 0
 
-    for tick in range(1, job_info['row_count'] + 1):
-        row = job.row_maker(tick)
+    if(job_info['db'] == 'dynamodb'):
+        with ddb_table.batch_writer() as batch:
+            for tick in range(1, job_info['row_count'] + 1):
+                row = job.row_maker(tick)
+                print('dynamodb row ', row)
+                batch.put_item(Item=row)
+                writes += 1
 
+    for tick in range(1, job_info['row_count'] + 1):
         if(job_info['db'] == 'dynamodb'):
-            print('dynamodb row ', row)
-            ddb_table.put_item(Item=row)
+            continue
+        row = job.row_maker(tick)
 
         if(job_info['db'] == 'mysql'):
             # print('mysql here, row: ', row)
