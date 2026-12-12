@@ -42,7 +42,8 @@ def main():
     papers = load_papers()
     print(f"Loaded {len(papers)} papers. Generating embeddings and writing to DynamoDB...")
 
-    for i, paper in enumerate(papers):
+    items = []
+    for paper in papers:
         title = clean(paper.get("title"))
         abstract = clean(paper.get("abstract"))
 
@@ -54,19 +55,27 @@ def main():
         # Store the embedding as a List of Numbers (the vector attribute)
         embedding_list = {"L": [{"N": str(v)} for v in embedding]}
 
-        dynamodb.put_item(
-            TableName=config.TABLE_NAME,
-            Item={
-                "paper_id": {"S": paper["id"]},
-                "title": {"S": title},
-                "abstract": {"S": abstract},
-                "authors": {"S": clean(paper.get("authors"))},
-                "embedding": embedding_list,   # Vector attribute
-            },
-        )
+        items.append({
+            "PutRequest": {
+                "Item": {
+                    "paper_id": {"S": paper["id"]},
+                    "title": {"S": title},
+                    "abstract": {"S": abstract},
+                    "authors": {"S": clean(paper.get("authors"))},
+                    "embedding": embedding_list,   # Vector attribute
+                }
+            }
+        })
 
-        if (i + 1) % 100 == 0:
-            print(f"  Processed {i + 1}/{len(papers)} papers...")
+    for start in range(0, len(items), 25):
+        chunk = items[start:start + 25]
+        request = {config.TABLE_NAME: chunk}
+        while request:
+            resp = dynamodb.batch_write_item(RequestItems=request)
+            request = resp.get("UnprocessedItems")
+
+        if (start + len(chunk)) % 100 == 0 or (start + len(chunk)) == len(items):
+            print(f"  Processed {start + len(chunk)}/{len(papers)} papers...")
 
     print(f"Done! {len(papers)} papers stored with embeddings.")
 

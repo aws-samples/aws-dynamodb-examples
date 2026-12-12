@@ -29,7 +29,13 @@ namespace DotnetSamples.WorkingWithQueries
                     },
                 };
 
-                var response = await client.QueryAsync(request); 
+                var results = new List<Dictionary<string, AttributeValue>>();
+                do
+                {
+                    var response = await client.QueryAsync(request);
+                    results.AddRange(response.Items);
+                    request.ExclusiveStartKey = response.LastEvaluatedKey;
+                } while (request.ExclusiveStartKey != null && request.ExclusiveStartKey.Count > 0);
 
                 Console.WriteLine("Success"); 
             }

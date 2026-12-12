@@ -19,63 +19,68 @@ MAX_RETRIES = 3
 MAX_DLQ_RETRIES = 3
 
 
-def send_message_to_fifo(message):
-    retry_count = 0
-    while retry_count < MAX_RETRIES:
-        try:
-            logger.info(
-                f"Attempting to send message to FIFO queue: {json.dumps(message)}"
-            )
-            response = sqs.send_message(
-                QueueUrl=QUEUE_URL,
-                MessageBody=message["MessageBody"],
-                MessageDeduplicationId=message["MessageDeduplicationId"],
-                MessageGroupId=message["MessageGroupId"],
-            )
-            logger.info(
-                f"Message sent successfully to FIFO queue. Response: {json.dumps(response)}"
-            )
-            return True
-        except ClientError as e:
-            retry_count += 1
-            logger.warning(
-                f"Failed to send message to FIFO queue. Attempt {retry_count} of {MAX_RETRIES}. Error: {str(e)}"
-            )
+def send_batch_to_queue(queue_url, messages, max_retries, is_dlq=False):
+    entries = []
+    for idx, msg in enumerate(messages):
+        body = json.dumps({
+            "original_message": msg,
+            "error": "Failed to send to FIFO queue after multiple retries",
+        }) if is_dlq else msg["MessageBody"]
+        
+        entry = {
+            "Id": str(idx),
+            "MessageBody": body,
+        }
+        if not is_dlq:
+            entry["MessageDeduplicationId"] = msg["MessageDeduplicationId"]
+            entry["MessageGroupId"] = msg["MessageGroupId"]
+        entries.append((msg, entry))
 
-    logger.error(f"Failed to send message to FIFO queue after {MAX_RETRIES} attempts")
-    return False
+    succeeded = []
+    failed_entries = entries
 
+    for start in range(0, len(entries), 10):
+        batch_slice = entries[start:start + 10]
+        batch_entries = [e[1] for e in batch_slice]
+        batch_msg_map = {e[1]["Id"]: e[0] for e in batch_slice}
 
-def send_message_to_dlq(message):
-    retry_count = 0
-    while retry_count < MAX_DLQ_RETRIES:
-        try:
-            logger.info(f"Attempting to send message to DLQ: {json.dumps(message)}")
-            response = sqs.send_message(
-                QueueUrl=DLQ_URL,
-                MessageBody=json.dumps(
-                    {
-                        "original_message": message,
-                        "error": "Failed to send to FIFO queue after multiple retries",
-                    }
-                ),
-            )
-            logger.info(
-                f"Message sent successfully to DLQ. Response: {json.dumps(response)}"
-            )
-            return True
-        except ClientError as e:
-            retry_count += 1
-            logger.warning(
-                f"Failed to send message to DLQ. Attempt {retry_count} of {MAX_DLQ_RETRIES}. Error: {str(e)}"
-            )
+        retry_count = 0
+        current_batch_entries = batch_entries
+        while retry_count < max_retries and current_batch_entries:
+            try:
+                logger.info(f"Attempting to send batch of {len(current_batch_entries)} messages to queue: {queue_url}")
+                response = sqs.send_message_batch(
+                    QueueUrl=queue_url,
+                    Entries=current_batch_entries
+                )
+                
+                for succ in response.get("Successful", []):
+                    succeeded.append(batch_msg_map[succ["Id"]])
+                
+                failed_in_batch = response.get("Failed", [])
+                if failed_in_batch:
+                    failed_ids = {f["Id"] for f in failed_in_batch}
+                    current_batch_entries = [e for e in current_batch_entries if e["Id"] in failed_ids]
+                    retry_count += 1
+                else:
+                    current_batch_entries = []
+            except ClientError as e:
+                retry_count += 1
+                logger.warning(
+                    f"Failed to send batch to queue. Attempt {retry_count} of {max_retries}. Error: {str(e)}"
+                )
 
-    logger.error(f"Failed to send message to DLQ after {MAX_DLQ_RETRIES} attempts")
-    return False
+        if current_batch_entries:
+            logger.error(f"Failed to send {len(current_batch_entries)} messages to queue {queue_url} after {max_retries} attempts")
+
+    return succeeded
 
 
 def handler(event, context):
     logger.info(f"Received event: {json.dumps(event)}")
+
+    fifo_messages_to_send = []
+    message_metadata = {}
 
     for record in event["Records"]:
         if record["eventName"] in ["INSERT", "MODIFY", "DELETE"]:
@@ -102,20 +107,34 @@ def handler(event, context):
                 "MessageGroupId": item.get("pk", "default"),
             }
 
-            success = send_message_to_fifo(fifo_message)
-            if success:
-                logger.info(f"Successfully sent message {message_id} to FIFO queue")
+            fifo_messages_to_send.append(fifo_message)
+            message_metadata[message_id] = fifo_message
+
+    successful_fifo = send_batch_to_queue(QUEUE_URL, fifo_messages_to_send, MAX_RETRIES, is_dlq=False)
+    successful_fifo_ids = {generate_unique_id(json.loads(m["MessageBody"])["data"], datetime.fromisoformat(json.loads(m["MessageBody"])["timestamp"]).timestamp()) for m in successful_fifo}
+
+    for m in fifo_messages_to_send:
+        msg_data = json.loads(m["MessageBody"])
+        message_id = msg_data["id"]
+        if m in successful_fifo:
+            logger.info(f"Successfully sent message {message_id} to FIFO queue")
+        else:
+            logger.error(
+                f"Failed to send message {message_id} to FIFO queue. Attempting to send to DLQ."
+            )
+
+    failed_fifo = [m for m in fifo_messages_to_send if m not in successful_fifo]
+    if failed_fifo:
+        successful_dlq = send_batch_to_queue(DLQ_URL, failed_fifo, MAX_DLQ_RETRIES, is_dlq=True)
+        for m in failed_fifo:
+            msg_data = json.loads(m["MessageBody"])
+            message_id = msg_data["id"]
+            if m in successful_dlq:
+                logger.info(f"Successfully sent message {message_id} to DLQ")
             else:
                 logger.error(
-                    f"Failed to send message {message_id} to FIFO queue. Attempting to send to DLQ."
+                    f"Failed to send message {message_id} to both FIFO queue and DLQ"
                 )
-                dlq_success = send_message_to_dlq(fifo_message)
-                if dlq_success:
-                    logger.info(f"Successfully sent message {message_id} to DLQ")
-                else:
-                    logger.error(
-                        f"Failed to send message {message_id} to both FIFO queue and DLQ"
-                    )
 
 
 def generate_unique_id(item, timestamp):

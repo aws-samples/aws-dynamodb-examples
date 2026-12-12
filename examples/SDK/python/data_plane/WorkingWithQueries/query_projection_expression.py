@@ -19,11 +19,21 @@ dynamodb = boto3.resource('dynamodb', region_name='us-west-2')
 table = dynamodb.Table('Music')
 
 try:
-    response = table.query(
-        KeyConditionExpression=Key('Artist').eq('Michael Jackson'),
-        ProjectionExpression='SongTitle, Album'
-    )
+    items = []
+    query_kwargs = {
+        'KeyConditionExpression': Key('Artist').eq('Michael Jackson'),
+        'ProjectionExpression': 'SongTitle, Album'
+    }
+    
+    while True:
+        response = table.query(**query_kwargs)
+        items.extend(response.get('Items', []))
+        
+        exclusive_start_key = response.get('LastEvaluatedKey')
+        if not exclusive_start_key:
+            break
+        query_kwargs['ExclusiveStartKey'] = exclusive_start_key
+        
+    print('Query response:', json.dumps(items, indent=4, cls=DecimalEncoder))
 except ClientError as e:
     print(e.response['Error']['Message'])
-else:
-    print('Query response:', json.dumps(response, indent=4, cls=DecimalEncoder))

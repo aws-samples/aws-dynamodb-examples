@@ -58,7 +58,11 @@ namespace DotnetSamples.WorkingWithQueries
                     }
                 };
 
-                var response = await client.QueryAsync(request);
+                do
+                {
+                    var response = await client.QueryAsync(request);
+                    request.ExclusiveStartKey = response.LastEvaluatedKey;
+                } while (request.ExclusiveStartKey != null && request.ExclusiveStartKey.Count > 0);
             }
             catch(Exception ex)
             {

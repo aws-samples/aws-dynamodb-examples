@@ -10,8 +10,9 @@ dynamoDbClient = session.client('dynamodb')
 table_name = 'AmazonBins'
 
 try:
-    # Scan up to 1mb of data
-    response = dynamoDbClient.scan(
+    # Scan all pages of data
+    paginator = dynamoDbClient.get_paginator('scan')
+    page_iterator = paginator.paginate(
         TableName=table_name, 
         FilterExpression='begins_with(#a, :r)',
         ExpressionAttributeValues={
@@ -24,11 +25,16 @@ try:
         }
     )
 
-    # Print number of items returned
-    print("Items Returned: {}".format(len(response['Items'])))
+    items = []
+    for page in page_iterator:
+        items.extend(page.get('Items', []))
 
-    # Show first item in list
-    print(response['Items'][0])
+    # Print number of items returned
+    print("Items Returned: {}".format(len(items)))
+
+    # Show first item in list if available
+    if items:
+        print(items[0])
 
 except ClientError as error:
     print("Something went wrong: ")

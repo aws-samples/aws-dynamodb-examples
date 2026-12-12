@@ -29,12 +29,28 @@ while condition and retries < max_retry_config:
         # sleep for hundred milli second.
         sleep((2 ** retries)/10)
 
-        response = table.get_item(
-            Key={
-                'artist': "jimmy",
-                'title': "HoliDay"
+        request_items = {
+            'Music': {
+                'Keys': [
+                    {
+                        'artist': "jimmy",
+                        'title': "HoliDay"
+                    }
+                ]
             }
-        )
+        }
+        response = {}
+        while request_items:
+            resp = dynamodb.meta.client.batch_get_item(RequestItems=request_items)
+            responses = resp.get('Responses', {})
+            if 'Music' in responses:
+                if 'Item' not in response:
+                    response['Item'] = {}
+                # Keep original response structure if items were found
+                items = responses['Music']
+                if items:
+                    response['Item'] = items[0]
+            request_items = resp.get('UnprocessedKeys')
         print(response)
     except ClientError as error:
         if error.response['Error']['Code'] not in RETRY_NAMED_EXCEPTIONS:

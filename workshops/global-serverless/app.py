@@ -28,18 +28,20 @@ def ping():
 @app.route('/scan', methods=['GET'], cors=True)
 def scan():
     params = {"TableName": dynamodb_table_name}
-    response = None
+    items = []
     tic = time.perf_counter()
 
     try:
-        response = ddb.scan(**params)
+        paginator = ddb.get_paginator('scan')
+        for page in paginator.paginate(**params):
+            items.extend(page.get('Items', []))
     except Exception as err:
         return {'Error': str(err)}
 
     toc = time.perf_counter()
     lambda_latency = round((toc - tic) * 1000)
 
-    return {'Items': response['Items'], 'Latency': lambda_latency}
+    return {'Items': items, 'Latency': lambda_latency}
 
 
 @app.route('/query/{PK}', methods=['GET'], cors=True)
@@ -49,16 +51,19 @@ def query(PK):
               "ExpressionAttributeNames": {"#ean": "PK"},
               "ExpressionAttributeValues": {":eav": {"S": PK}}}
 
+    items = []
     tic = time.perf_counter()
     try:
-        response = ddb.query(**params)
+        paginator = ddb.get_paginator('query')
+        for page in paginator.paginate(**params):
+            items.extend(page.get('Items', []))
     except Exception as err:
         return {'Error': str(err)}
 
     toc = time.perf_counter()
     lambda_latency = round((toc - tic) * 1000)
 
-    return {'Items': response['Items'], 'Latency': lambda_latency}
+    return {'Items': items, 'Latency': lambda_latency}
 
 
 @app.route('/get/{PK}/{SK}', methods=['GET'], cors=True)

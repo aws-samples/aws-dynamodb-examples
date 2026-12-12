@@ -10,8 +10,16 @@ table = dynamodb.Table('RetailDatabase')
 # When making a Query API call, we use the KeyConditionExpression parameter to specify the partition key on which we want to query.
 # We're using the Key object from the Boto3 library to specify that we want the attribute name ("pk")
 # to equal "helga.ramirez@somewhere.com" by using the ".eq()" method.
-resp = table.query(KeyConditionExpression=Key('pk').eq('helga.ramirez@somewhere.com'))
-
 print("The query returned the following items:")
-for item in resp['Items']:
-    print(json.dumps(item, indent=4, sort_keys=True))
+kwargs = {
+    'KeyConditionExpression': Key('pk').eq('helga.ramirez@somewhere.com')
+}
+while True:
+    resp = table.query(**kwargs)
+    for item in resp['Items']:
+        print(json.dumps(item, indent=4, sort_keys=True))
+    
+    exclusive_start_key = resp.get('LastEvaluatedKey')
+    if not exclusive_start_key:
+        break
+    kwargs['ExclusiveStartKey'] = exclusive_start_key

@@ -26,9 +26,12 @@ namespace DotnetSamples.WorkingWithQueries
                     }
                 };
 
-                var response = await client.QueryAsync(request);
+                var paginator = client.Paginators.Query(request);
 
-                Console.WriteLine($"Consumed Read capacity is: {response.ConsumedCapacity.ReadCapacityUnits} Total Consumed Capacity is: {response.ConsumedCapacity.CapacityUnits}");
+                await foreach (var response in paginator.Responses)
+                {
+                    Console.WriteLine($"Consumed Read capacity is: {response.ConsumedCapacity.ReadCapacityUnits} Total Consumed Capacity is: {response.ConsumedCapacity.CapacityUnits}");
+                }
             }
             catch(Exception ex)
             {

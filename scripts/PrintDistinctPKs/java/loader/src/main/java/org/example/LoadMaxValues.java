@@ -110,20 +110,14 @@ public class LoadMaxValues {
     }
 
     private static void waitForTablesReady() {
+        software.amazon.awssdk.services.dynamodb.waiters.DynamoDbWaiter waiter = dynamoDb.waiter();
         for (String tableName : Arrays.asList(S_TABLE_NAME, N_TABLE_NAME, B_TABLE_NAME)) {
             System.out.printf("Waiting for Table %s to be ready%n", tableName);
-            while (true) {
-                DescribeTableResponse table = dynamoDb.describeTable(DescribeTableRequest.builder().tableName(tableName).build());
-                if (table.table().tableStatus().equals(TableStatus.ACTIVE)) {
-                    System.out.printf("Table %s is ready%n", tableName);
-                    break;
-                } else {
-                    try {
-                        Thread.sleep(1000);
-                    } catch (InterruptedException e) {
-                        e.printStackTrace();
-                    }
-                }
+            try {
+                waiter.waitUntilTableExists(DescribeTableRequest.builder().tableName(tableName).build());
+                System.out.printf("Table %s is ready%n", tableName);
+            } catch (Exception e) {
+                e.printStackTrace();
             }
         }
     }

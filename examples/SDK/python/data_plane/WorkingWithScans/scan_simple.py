@@ -10,13 +10,16 @@ dynamoDbClient = session.client('dynamodb')
 table_name = 'AmazonBins'
 
 try:
-    # Scan up to 1mb of data
-    response = dynamoDbClient.scan(
-        TableName=table_name
-    )
+    # Use paginator to read all pages of the scan
+    paginator = dynamoDbClient.get_paginator('scan')
+    page_iterator = paginator.paginate(TableName=table_name)
+
+    total_items = 0
+    for page in page_iterator:
+        total_items += len(page.get('Items', []))
 
     # Print number of items returned
-    print("Items Returned: {}".format(len(response['Items'])))
+    print("Items Returned: {}".format(total_items))
 
 except ClientError as error:
     print("Something went wrong: ")

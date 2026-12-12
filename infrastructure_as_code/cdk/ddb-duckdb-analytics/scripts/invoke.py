@@ -28,7 +28,10 @@ def function_url() -> str:
     if os.environ.get("FUNCTION_URL"):
         return os.environ["FUNCTION_URL"]
     cfn = boto3.client("cloudformation", region_name=REGION)
-    outputs = cfn.describe_stacks(StackName=STACK_NAME)["Stacks"][0]["Outputs"]
+    paginator = cfn.get_paginator("describe_stacks")
+    outputs = []
+    for page in paginator.paginate(StackName=STACK_NAME):
+        outputs.extend(page["Stacks"][0].get("Outputs", []))
     for output in outputs:
         if output["OutputKey"] == "FunctionUrl":
             return output["OutputValue"]
